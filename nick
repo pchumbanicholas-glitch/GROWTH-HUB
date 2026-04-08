@@ -1,0 +1,128 @@
+import { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { base44 } from '@/api/base44Client';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Plus, Search, Users } from 'lucide-react';
+import PartnerForm from '@/components/partners/PartnerForm';
+import PartnerCard from '@/components/partners/PartnerCard';
+import EmptyState from '@/components/shared/EmptyState';
+import SlidePanel from '@/components/shared/SlidePanel';
+import PageHeader from '@/components/shared/PageHeader';
+
+export default function Partners() {
+  const [showPanel, setShowPanel] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [search, setSearch] = useState('');
+  const queryClient = useQueryClient();
+
+  const { data: partners = [], isLoading } = useQuery({
+    queryKey: ['partners'],
+    queryFn: () => base44.entities.Partner.list('-created_date'),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (data) => base44.entities.Partner.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['partners'] });
+      setShowPanel(false);
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }) => base44.entities.Partner.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['partners'] });
+      setEditing(null);
+      setShowPanel(false);
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id) => base44.entities.Partner.delete(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['partners'] }),
+  });
+
+  const filtered = partners.filter(p =>
+    !search ||
+    p.name?.toLowerCase().includes(search.toLowerCase()) ||
+    p.organization?.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const handleEdit = (partner) => {
+    setEditing(partner);
+    setShowPanel(true);
+  };
+
+  const handleClose = () => {
+    setShowPanel(false);
+    setEditing(null);
+  };
+
+  return (
+    <>
+      <div className="space-y-5">
+        <PageHeader
+          title="Partners"
+          description="Manage your partnerships and contacts"
+          action={
+            <Button onClick={() => { setEditing(null); setShowPanel(true); }} size="sm" className="gap-1.5">
+              <Plus className="w-4 h-4" /> New Partner
+            </Button>
+          }
+        />
+
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by name or organization..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        {isLoading ? (
+          <div className="flex justify-center py-16">
+            <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title={search ? 'No partners match your search' : 'No partners yet'}
+            description={!search ? 'Click "New Partner" to add your first one' : undefined}
+          />
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filtered.map(partner => (
+              <PartnerCard
+                key={partner.id}
+                partner={partner}
+                onEdit={handleEdit}
+                onDelete={(p) => deleteMutation.mutate(p.id)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <SlidePanel
+        open={showPanel}
+        onClose={handleClose}
+        title={editing ? 'Edit Partner' : 'New Partner'}
+      >
+        <PartnerForm
+          initial={editing}
+          onSubmit={(data) => {
+            if (editing) {
+              updateMutation.mutate({ id: editing.id, data });
+            } else {
+              createMutation.mutate(data);
+            }
+          }}
+          onCancel={handleClose}
+        />
+      </SlidePanel>
+    </>
+  );
+}
